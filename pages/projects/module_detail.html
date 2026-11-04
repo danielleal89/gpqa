@@ -245,6 +245,70 @@
         width: 2rem;
         height: 2rem;
     }
+    .lightbox-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 80;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.85);
+        padding: 16px;
+    }
+    .lightbox-overlay.is-open {
+        display: flex;
+    }
+    .lightbox-figure {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        max-width: 100%;
+        max-height: 100%;
+        margin: 0;
+    }
+    .lightbox-image {
+        max-width: min(88vw, 1400px);
+        max-height: 82vh;
+        object-fit: contain;
+        border-radius: 8px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        user-select: none;
+    }
+    .lightbox-caption {
+        color: #f3f4f6;
+        font-size: 0.875rem;
+        text-align: center;
+        max-width: 88vw;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .lightbox-btn {
+        position: absolute;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 9999px;
+        background: rgba(0, 0, 0, 0.55);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        cursor: pointer;
+        transition: background 0.15s ease;
+    }
+    .lightbox-btn:hover {
+        background: rgba(0, 0, 0, 0.8);
+    }
+    .lightbox-btn svg {
+        width: 22px;
+        height: 22px;
+    }
+    .lightbox-close { top: 16px; right: 16px; }
+    .lightbox-prev { left: 16px; top: 50%; transform: translateY(-50%); }
+    .lightbox-next { right: 16px; top: 50%; transform: translateY(-50%); }
+    .lightbox-btn[hidden] { display: none; }
   </style>
 </head>
 <body class="flex flex-col min-h-screen">
@@ -338,7 +402,7 @@
         {% for item in items %}
         <div class="item-card">
           {% if item.item_type == 'file' and item.is_image %}
-          <a href="{{ item.file_url }}" target="_blank" rel="noopener noreferrer">
+          <a href="{{ item.file_url }}" target="_blank" rel="noopener noreferrer" data-lightbox-thumb data-lightbox-gallery="{{ category_key }}" data-lightbox-src="{{ item.file_url }}" data-lightbox-title="{{ item.title or item.file_name }}">
             <img src="{{ item.file_url }}" alt="{{ item.title }}" class="item-card-thumb">
           </a>
           {% elif item.item_type == 'file' %}
@@ -351,7 +415,7 @@
           </a>
           {% endif %}
           <div class="item-card-body">
-            <a href="{{ item.file_url if item.item_type == 'file' else item.link_url }}" target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-primary hover:underline truncate">
+            <a href="{{ item.file_url if item.item_type == 'file' else item.link_url }}" target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-primary hover:underline truncate"{% if item.item_type == 'file' and item.is_image %} data-lightbox-gallery="{{ category_key }}" data-lightbox-src="{{ item.file_url }}"{% endif %}>
               {{ item.title or item.file_name or item.link_url }}
             </a>
             <div class="item-card-footer">
@@ -420,6 +484,107 @@
             applySubmitLoadingState(submitButton);
         });
     });
+  </script>
+
+  <div id="imageLightbox" class="lightbox-overlay" role="dialog" aria-modal="true" aria-label="Visualizar imagem">
+    <button type="button" class="lightbox-btn lightbox-close" data-lightbox-close title="Fechar (Esc)" aria-label="Fechar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+    </button>
+    <button type="button" class="lightbox-btn lightbox-prev" data-lightbox-prev title="Anterior" aria-label="Imagem anterior">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+    </button>
+    <figure class="lightbox-figure">
+      <img id="imageLightboxImg" class="lightbox-image" src="" alt="">
+      <figcaption id="imageLightboxCaption" class="lightbox-caption"></figcaption>
+    </figure>
+    <button type="button" class="lightbox-btn lightbox-next" data-lightbox-next title="Próxima" aria-label="Próxima imagem">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"></path></svg>
+    </button>
+  </div>
+
+  <script>
+    (function() {
+        const overlay = document.getElementById('imageLightbox');
+        const imgEl = document.getElementById('imageLightboxImg');
+        const captionEl = document.getElementById('imageLightboxCaption');
+        const prevBtn = overlay.querySelector('[data-lightbox-prev]');
+        const nextBtn = overlay.querySelector('[data-lightbox-next]');
+        let images = [];
+        let currentIndex = 0;
+        let touchStartX = null;
+
+        function getGalleryImages(gallery) {
+            return Array.from(document.querySelectorAll('[data-lightbox-thumb]'))
+                .filter(function(el) { return el.dataset.lightboxGallery === gallery; })
+                .map(function(el) { return { src: el.dataset.lightboxSrc, title: el.dataset.lightboxTitle || '' }; });
+        }
+
+        function render() {
+            const current = images[currentIndex];
+            if (!current) { return; }
+            imgEl.src = current.src;
+            imgEl.alt = current.title;
+            const counter = images.length > 1 ? ` (${currentIndex + 1}/${images.length})` : '';
+            captionEl.textContent = current.title + counter;
+            const multiple = images.length > 1;
+            prevBtn.hidden = !multiple;
+            nextBtn.hidden = !multiple;
+        }
+
+        function open(gallery, src) {
+            images = getGalleryImages(gallery);
+            if (!images.length) { return; }
+            const foundIndex = images.findIndex(function(item) { return item.src === src; });
+            currentIndex = foundIndex >= 0 ? foundIndex : 0;
+            render();
+            overlay.classList.add('is-open');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function close() {
+            overlay.classList.remove('is-open');
+            imgEl.src = '';
+            document.body.style.overflow = '';
+        }
+
+        function step(delta) {
+            if (images.length < 2) { return; }
+            currentIndex = (currentIndex + delta + images.length) % images.length;
+            render();
+        }
+
+        document.addEventListener('click', function(event) {
+            const trigger = event.target.closest('[data-lightbox-src]');
+            if (!trigger || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) {
+                return;
+            }
+            event.preventDefault();
+            open(trigger.dataset.lightboxGallery, trigger.dataset.lightboxSrc);
+        });
+
+        overlay.addEventListener('click', function(event) {
+            if (event.target.closest('[data-lightbox-prev]')) { step(-1); return; }
+            if (event.target.closest('[data-lightbox-next]')) { step(1); return; }
+            if (event.target.closest('[data-lightbox-close]') || event.target === overlay) { close(); }
+        });
+
+        document.addEventListener('keydown', function(event) {
+            if (!overlay.classList.contains('is-open')) { return; }
+            if (event.key === 'Escape') { close(); }
+            else if (event.key === 'ArrowLeft') { step(-1); }
+            else if (event.key === 'ArrowRight') { step(1); }
+        });
+
+        overlay.addEventListener('touchstart', function(event) {
+            touchStartX = event.touches[0].clientX;
+        }, { passive: true });
+        overlay.addEventListener('touchend', function(event) {
+            if (touchStartX === null) { return; }
+            const deltaX = event.changedTouches[0].clientX - touchStartX;
+            touchStartX = null;
+            if (Math.abs(deltaX) > 50) { step(deltaX < 0 ? 1 : -1); }
+        });
+    })();
   </script>
 
 </body>

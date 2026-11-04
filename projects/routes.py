@@ -6,6 +6,11 @@ import re
 from werkzeug.utils import secure_filename
 from . import projects_bp
 try:
+    from ..timeutils import now_br
+except (ImportError, ValueError):
+    from timeutils import now_br  # type: ignore
+
+try:
     from ..storage import save_upload, delete_file, build_file_url, StorageClientError
 except (ImportError, ValueError):
     from storage import save_upload, delete_file, build_file_url, StorageClientError  # type: ignore
@@ -201,7 +206,7 @@ def _build_project_dashboard(project, project_sprints):
     steps = project.get('steps', [])
     substeps = [substep for step in steps for substep in step.get('substeps', [])]
     progress_items = steps + substeps
-    today = datetime.now().date()
+    today = now_br().date()
     status_columns = get_status_columns()
 
     task_total = len(steps)
@@ -374,7 +379,7 @@ def create():
         return redirect(url_for('projects.index'))
 
     preview_creator_name = current_user.name if getattr(current_user, 'is_authenticated', False) else 'Não informado'
-    preview_created_at = datetime.now().strftime('%d/%m/%Y %H:%M')
+    preview_created_at = now_br().strftime('%d/%m/%Y %H:%M')
     return render_template(
         'projects/create.html',
         preview_creator_name=preview_creator_name,
@@ -472,7 +477,7 @@ def add_documentation(project_id):
         return redirect(url_for('projects.detail', project_id=project_id, open_description=1))
 
     file_entries = []
-    timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+    timestamp = now_br().strftime('%Y%m%d%H%M%S')
     if documentation_type == 'image':
         has_image = bool(uploaded_image and uploaded_image.filename)
         if not has_image:
@@ -680,7 +685,7 @@ def add_module_item_route(project_id, module_id):
             flash('Tipo de arquivo não permitido para esta categoria.', 'danger')
             return redirect(url_for('projects.module_detail', project_id=project_id, module_id=module_id))
 
-        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        timestamp = now_br().strftime('%Y%m%d%H%M%S')
         original_name = secure_filename(uploaded_file.filename)
         unique_filename = f'{timestamp}_{original_name}'
         stored_path = save_upload(
@@ -978,7 +983,7 @@ def add_step_kanban_note_route(project_id, step_index):
         ))
 
     if valid_files:
-        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        timestamp = now_br().strftime('%Y%m%d%H%M%S')
         for index, file in enumerate(valid_files):
             filename = secure_filename(file.filename)
             unique_filename = f"{project_id}_{step_index}_task_{timestamp}_{index}_{filename}"
@@ -1028,7 +1033,7 @@ def update_step_kanban_note_route(project_id, step_index, note_id):
 
     new_image_paths = []
     if valid_files:
-        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        timestamp = now_br().strftime('%Y%m%d%H%M%S')
         for index, file in enumerate(valid_files):
             filename = secure_filename(file.filename)
             unique_filename = f"{project_id}_{step_index}_note_{note_id}_{timestamp}_{index}_{filename}"

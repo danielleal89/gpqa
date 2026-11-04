@@ -5,6 +5,11 @@ from datetime import datetime
 from flask import g, has_app_context
 from werkzeug.security import generate_password_hash
 try:
+    from ..timeutils import now_br
+except (ImportError, ValueError):
+    from timeutils import now_br  # type: ignore
+
+try:
     from ..projects.models import load_projects, update_project_step, update_project_substep
     from ..db import get_db, is_runtime_schema_ready
     from ..runtime_cache import get_cached, set_cached, invalidate_cache, invalidate_cache_prefix
@@ -265,7 +270,7 @@ def _parse_iso_date(value):
 
 def _build_sprint_progress(sprint):
     status = _normalize_sprint_status(sprint.get('status'))
-    today = datetime.now().date()
+    today = now_br().date()
     start_date = _parse_iso_date(sprint.get('start_date'))
     end_date = _parse_iso_date(sprint.get('end_date'))
 
@@ -480,7 +485,7 @@ def create_sprint(name, description=None, project_id=None, status=DEFAULT_SPRINT
             clean_start,
             clean_end,
             (created_by_name or '').strip(),
-            datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            now_br().strftime('%Y-%m-%d %H:%M:%S')
         )
     )
     db.commit()
@@ -913,7 +918,7 @@ def get_board_data(archived=False, sprints=None):
             'impedido': bool(row['impedido']) if 'impedido' in row.keys() else False,
             'impedimento': row['impedimento'] if 'impedimento' in row.keys() else None,
             'delivery_date': row['data_entrega'] if 'data_entrega' in row.keys() else None,
-            'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'created_at': now_br().strftime('%Y-%m-%d %H:%M:%S'),
             'notes': notes_by_card.get(str(row['id']), []),
             'notes_count': len(notes_by_card.get(str(row['id']), []))
         }
@@ -979,7 +984,7 @@ def add_card_note(card_id, note_text, created_by_name='', image_paths=None):
             clean_note,
             json.dumps(normalized_image_paths),
             (created_by_name or '').strip(),
-            datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            now_br().strftime('%Y-%m-%d %H:%M:%S')
         )
     )
     db.commit()
@@ -1069,7 +1074,7 @@ def update_card_position(card_id, new_column_id):
         return False
 
     if new_column_id == DONE_COLUMN_SLUG:
-        today = datetime.now().strftime('%Y-%m-%d')
+        today = now_br().strftime('%Y-%m-%d')
         cursor = db.execute(
             'UPDATE tarefas SET coluna = ?, coluna_id = ?, data_entrega = ? WHERE id = ?',
             (target_column['slug'], target_column['id'], today, card_id)

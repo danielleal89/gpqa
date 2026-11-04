@@ -2,9 +2,14 @@ import sqlite3
 
 from flask import Blueprint, render_template, request, redirect, url_for, jsonify, flash
 from flask_login import login_required, current_user
-from datetime import datetime, date
+from datetime import datetime
 from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
 from werkzeug.utils import secure_filename
+try:
+    from ..timeutils import now_br
+except (ImportError, ValueError):
+    from timeutils import now_br  # type: ignore
+
 try:
     from ..storage import save_upload
 except (ImportError, ValueError):
@@ -88,7 +93,7 @@ def _render_board(archived_view=False):
 
         project['show_in_kanban_selector'] = project_has_available_items
 
-    today_str = datetime.now().strftime('%Y-%m-%d')
+    today_str = now_br().strftime('%Y-%m-%d')
 
     # Organizar cards por coluna
     columns_data = {}
@@ -179,15 +184,6 @@ def _render_board(archived_view=False):
 
             columns_data[card['column_id']]['cards'].append(card)
 
-    vacation_countdown = None
-    if getattr(current_user, 'name', None) == 'Andréia':
-        vacation_start = date(2026, 10, 13)
-        days_remaining = (vacation_start - datetime.now().date()).days
-        vacation_countdown = {
-            'days_remaining': days_remaining,
-            'start_date_display': '13/10/2026'
-        }
-
     return render_template(
         'board.html',
         columns=columns_data,
@@ -201,8 +197,7 @@ def _render_board(archived_view=False):
         selected_project_id=selected_project_id,
         selected_sprint_id=selected_sprint_id,
         view_mode=view_mode,
-        archived_view=archived_view,
-        vacation_countdown=vacation_countdown
+        archived_view=archived_view
     )
 
 
@@ -250,7 +245,7 @@ def _is_card_overdue(card, today):
 def _build_sprint_dashboard(cards, users, columns):
     users_by_id = {str(user['id']): user for user in users}
     columns_by_slug = {column['slug']: column for column in columns}
-    today = datetime.now().date()
+    today = now_br().date()
 
     column_counts = {column['slug']: 0 for column in columns}
     priority_counts = {'Alta': 0, 'Media': 0, 'Baixa': 0}
@@ -698,7 +693,7 @@ def add_card_note_route(card_id):
         return _redirect_back_with_note(card_id, 'images_limit')
 
     if valid_files:
-        timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
+        timestamp = now_br().strftime('%Y%m%d%H%M%S')
         for index, file in enumerate(valid_files):
             filename = secure_filename(file.filename)
             unique_filename = f"{card_id}_{timestamp}_{index}_{filename}"

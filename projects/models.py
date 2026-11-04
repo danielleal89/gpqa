@@ -1,8 +1,14 @@
 import json
 import os
+import unicodedata
 import uuid
 from datetime import datetime
 from flask import g, has_app_context
+
+try:
+    from ..timeutils import now_br
+except (ImportError, ValueError):
+    from timeutils import now_br  # type: ignore
 
 try:
     from ..db import get_db, is_runtime_schema_ready
@@ -406,6 +412,13 @@ MODULE_ITEM_CATEGORIES = {
 GENERAL_DOCS_MODULE_NAME = 'Documentações Gerais'
 
 
+def _module_sort_key(module):
+    name = (module.get('name') or '').strip()
+    is_general_docs = name.lower() == GENERAL_DOCS_MODULE_NAME.lower()
+    normalized_name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode('ascii').casefold()
+    return (0 if is_general_docs else 1, normalized_name)
+
+
 def get_project_modules(project_id):
     db = get_db()
     ensure_project_modules_table(db)
@@ -440,7 +453,7 @@ def get_project_modules(project_id):
         module['category_counts'] = counts_by_module.get(module['id'], {})
         module['item_total'] = sum(module['category_counts'].values())
 
-    modules.sort(key=lambda module: 0 if (module.get('name') or '').strip().lower() == GENERAL_DOCS_MODULE_NAME.lower() else 1)
+    modules.sort(key=_module_sort_key)
 
     return modules
 
@@ -457,7 +470,7 @@ def create_module(project_id, name, description, created_by_name=''):
     if not project:
         return {'success': False, 'status': 'missing_project'}
 
-    created_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    created_at = now_br().strftime('%Y-%m-%d %H:%M:%S')
     ordem_row = db.execute(
         'SELECT COALESCE(MAX(ordem), -1) + 1 as next_ordem FROM project_modules WHERE project_id = ?',
         (project_id,)
@@ -556,7 +569,7 @@ def add_module_item(project_id, module_id, category, file_entries=None, link_url
     if not module:
         return {'success': False, 'status': 'missing_module'}
 
-    created_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    created_at = now_br().strftime('%Y-%m-%d %H:%M:%S')
     inserted_count = 0
 
     for file_entry in file_entries or []:
@@ -821,7 +834,7 @@ def _sync_linked_kanban_cards(project_id, status_slug, step_index=None, substep_
         where_params = (project_id, step_index, substep_index)
 
     if status_slug == done_column_slug:
-        delivered_at = datetime.now().strftime('%Y-%m-%d')
+        delivered_at = now_br().strftime('%Y-%m-%d')
         cursor = db.execute(
             f'UPDATE tarefas SET coluna = ?, coluna_id = ?, data_entrega = ? WHERE {where_clause}',
             (status_column['slug'], status_column['id'], delivered_at, *where_params)
@@ -915,6 +928,8 @@ def load_projects():
                     sub['images'] = []
                 if not sub['completed_at']:
                     sub.pop('completed_at', None)
+                else:
+                    sub['completed_at'] = _format_project_datetime(sub['completed_at'])
                 substeps_by_step.setdefault(sub['step_id'], []).append(sub)
 
         for s_row in steps_rows:
@@ -924,6 +939,8 @@ def load_projects():
             step['substeps'] = substeps_by_step.get(step['id'], [])
             if not step['completed_at']:
                 step.pop('completed_at', None)
+            else:
+                step['completed_at'] = _format_project_datetime(step['completed_at'])
             steps_by_project.setdefault(step['project_id'], []).append(step)
 
     projects = []
@@ -968,7 +985,7 @@ def create_project(name, description, steps_data, created_by_name=None):
     db = get_db()
     ensure_project_status_columns(db)
     p_id = str(uuid.uuid4())
-    created_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    created_at = now_br().strftime('%Y-%m-%d %H:%M:%S')
     creator_name = (created_by_name or 'Não informado').strip() or 'Não informado'
     project_status_slug = _get_preferred_status_slug('backlog')
     task_status_slug = _get_preferred_status_slug('todo')
@@ -1086,6 +1103,8 @@ def get_project(project_id):
                 sub['images'] = []
             if not sub['completed_at']:
                 sub.pop('completed_at', None)
+            else:
+                sub['completed_at'] = _format_project_datetime(sub['completed_at'])
             substeps_by_step.setdefault(sub['step_id'], []).append(sub)
 
     proj['steps'] = []
@@ -1112,6 +1131,8 @@ def get_project(project_id):
 
         if not step['completed_at']:
             step.pop('completed_at', None)
+        else:
+            step['completed_at'] = _format_project_datetime(step['completed_at'])
 
         proj['steps'].append(step)
 
@@ -1126,7 +1147,7 @@ def add_project_documentation(project_id, file_entries=None, link_url=None, link
     if not project:
         return {'success': False, 'status': 'missing_project'}
 
-    created_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    created_at = now_br().strftime('%Y-%m-%d %H:%M:%S')
     inserted_count = 0
 
     for file_entry in file_entries or []:
@@ -1220,7 +1241,7 @@ def update_project_step(project_id, step_index, status, sync_kanban=True):
         if not status_column:
             return None
 
-        completed_at = datetime.now().strftime('%d/%m/%Y - %H:%M') if status_slug == done_column_slug else None
+        completed_at = now_br().strftime('%d/%m/%Y %H:%M') if status_slug == done_column_slug else None
 
         if status_slug == done_column_slug:
             db.execute(
@@ -1253,7 +1274,7 @@ def update_project_substep(project_id, step_index, substep_index, status, sync_k
             if not status_column:
                 return None
 
-            completed_at = datetime.now().strftime('%d/%m/%Y - %H:%M') if status_slug == done_column_slug else None
+            completed_at = now_br().strftime('%d/%m/%Y %H:%M') if status_slug == done_column_slug else None
             if status_slug == done_column_slug:
                 db.execute(
                     'UPDATE subpassos SET status = ?, status_coluna_id = ?, completed_at = ? WHERE id = ?',
@@ -1685,7 +1706,7 @@ def add_substep_kanban_note(project_id, step_index, substep_index, note_text, cr
             clean_note,
             json.dumps(normalized_image_paths),
             (created_by_name or '').strip(),
-            datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            now_br().strftime('%Y-%m-%d %H:%M:%S')
         )
     )
     db.commit()
@@ -1745,7 +1766,7 @@ def add_step_kanban_note(project_id, step_index, note_text, created_by_name='', 
             clean_note,
             json.dumps(normalized_image_paths),
             (created_by_name or '').strip(),
-            datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            now_br().strftime('%Y-%m-%d %H:%M:%S')
         )
     )
     db.commit()
