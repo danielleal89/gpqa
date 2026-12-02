@@ -412,11 +412,27 @@ MODULE_ITEM_CATEGORIES = {
 GENERAL_DOCS_MODULE_NAME = 'Documentações Gerais'
 
 
+def _natural_sort_chunks(text):
+    chunks = []
+    buffer = ''
+    is_digit_buffer = False
+    for char in text:
+        char_is_digit = char.isdigit()
+        if buffer and char_is_digit != is_digit_buffer:
+            chunks.append((0, int(buffer)) if is_digit_buffer else (1, buffer))
+            buffer = ''
+        buffer += char
+        is_digit_buffer = char_is_digit
+    if buffer:
+        chunks.append((0, int(buffer)) if is_digit_buffer else (1, buffer))
+    return chunks
+
+
 def _module_sort_key(module):
     name = (module.get('name') or '').strip()
     is_general_docs = name.lower() == GENERAL_DOCS_MODULE_NAME.lower()
     normalized_name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode('ascii').casefold()
-    return (0 if is_general_docs else 1, normalized_name)
+    return (0 if is_general_docs else 1, _natural_sort_chunks(normalized_name))
 
 
 def get_project_modules(project_id):
